@@ -1,6 +1,8 @@
 const User = require("../models/user");
 const bcrypt = require('bcrypt');
 const saltRounds = 10;
+const jwt = require("jsonwebtoken");
+require("dotenv").config();
 
 exports.homeRoute = (req,res)=>{
     res.send("Home route");
@@ -26,14 +28,18 @@ exports.getUserByEmail = async (req,res)=>{
 
 exports.saveNewUser = async (req,res)=>{
     try {
+        const user = await User.findOne({email: req.body.email});
+        if( user ){
+            return res.send("User Already Exists! Try Login instead.");
+        }
         bcrypt.hash(req.body.password, saltRounds, async function(err, hash) {
-            const user = new User({
+            const newUser = new User({
         email: req.body.email,
         name: req.body.name,
         password: hash
         });
-        await user.save();
-        res.status(201).json(user);
+        await newUser.save();
+        res.status(201).json(newUser);
         });
     } catch (error) {
         res.status(500).json({message: error.message});
@@ -63,16 +69,30 @@ exports.deleteUserByEmail = async (req,res)=>{
 
 exports.loginWithEmailPass = async (req,res)=>{
     const user = await User.findOne({email:req.body.email});
-    if( user ){
-        bcrypt.compare(req.body.password, user.password, function(err, result) {
-            if( result === true ){
-                const name = user.name;
-                res.status(200).json({message:`User found. Name: ${name}`});
-            }else{
-                res.status(200).json({message:"Wrong Password"});
-            }
-        });
-    }else{
-        res.status(404).json({message:"User not found"});
+    if( !user ){
+        return res.status(404).json({message:"User not found"});
     }
+    const isPasswordMatched = await bcrypt.compare(req.body.password, user.password);
+    if( !isPasswordMatched ){
+        return res.status(200).json({message:"Wrong Password"});
+    }
+    const name = user.name;
+    const payload = {
+        id: user._id,
+        name: user.name,
+        email: user.email
+    };
+    const token = jwt.sign(payload, process.env.TOKEN_SECRET_KEY, {
+        expiresIn: "2d"
+    });
+    res.status(200).send({
+        message: "Login Successful",
+        token: "Bearer "+token
+    });
+};
+
+exports.goToProfile = (req,res)=>{//WE HAVE USER HERE IN REQ
+    res.send({
+        message: `Profile Page.<br/>Name: ${req.user.name}<br/>Email: ${req.user.email}`
+    });
 };
